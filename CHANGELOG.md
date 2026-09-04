@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.13 - 2026-09-04
+
+- Remove the desktop client, API, Playwright automation, packaging, test, deployment, and local runtime code. The repository now contains only the Tampermonkey script and its documentation.
+- Wait for the opened message drawer to finish rendering selected conversation rows before the same execution proceeds, removing the need to click “立即执行” twice.
+- Disable repeated runs while an execution is active.
+- Detect a pending spark renewal from the conversation-row flame asset (`gray`, `streak_gray`, or `to_recover`) and label it as “待续火花” in the target list.
+
 ## 1.0.12 - 2026-09-03
 
 - Fix message-list opening against the saved live homepage DOM: click the actionable `something-button` nested inside `im-entry`, rather than its non-interactive wrapper.

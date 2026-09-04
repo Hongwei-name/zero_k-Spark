@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Douyin Spark Helper (Local)
 // @namespace    https://github.com/zero-k-spark
-// @version      1.0.12
+// @version      1.0.13
 // @description  Local conversation selection and dry-run helper for Douyin web messages.
 // @match        https://www.douyin.com/*
 // @grant        none
@@ -74,6 +74,7 @@
 
   const state = loadState();
   let panel;
+  let runInProgress = false;
 
   function loadState() {
     try {
@@ -144,9 +145,25 @@
     return rows
       .map((node) => {
         const title = node.querySelector('.conversationConversationItemtitle, [data-e2e*="conversation-title"]');
-        return { node, name: title ? textLines(title)[0] : displayName(node) };
+        return {
+          node,
+          name: title ? textLines(title)[0] : displayName(node),
+          sparkState: sparkState(node),
+        };
       })
       .filter(({ name }) => name);
+  }
+
+  function sparkState(conversation) {
+    // Douyin supplies the icon state through the flame image URL. Restrict the
+    // check to known flame assets so an unrelated gray avatar is never matched.
+    const sources = [...conversation.querySelectorAll('img')]
+      .map((image) => image.currentSrc || image.src || '')
+      .filter((source) => /(?:flame_icon|notice_flame_icon|chat_days|streak)/i.test(source));
+    if (!sources.length) return 'unknown';
+    return sources.some((source) => /(?:streak_)?gray|gray_(?:normal|bosom|couple|family|mate|soulmate)|to_recover/i.test(source))
+      ? 'needs-renewal'
+      : 'active';
   }
 
   function closestConversationNode(node) {
@@ -195,7 +212,11 @@
     const discovered = getConversationNodes().map((item) => item.name);
     const names = [...new Set([...discovered, ...state.targets])];
     list.innerHTML = names.length
-      ? names.map((name) => `<label><input type="checkbox" data-name="${escapeHtml(name)}" ${state.targets.includes(name) ? 'checked' : ''}><span>${escapeHtml(name)}</span></label>`).join('')
+      ? names.map((name) => {
+        const item = getConversationNodes().find((conversation) => conversation.name === name);
+        const status = item?.sparkState === 'needs-renewal' ? '<small class="spark-status spark-status--gray">待续火花</small>' : '';
+        return `<label><input type="checkbox" data-name="${escapeHtml(name)}" ${state.targets.includes(name) ? 'checked' : ''}><span>${escapeHtml(name)}</span>${status}</label>`;
+      }).join('')
       : '<p>未识别到会话。可手动输入昵称后添加，再执行定位验证。</p>';
     list.querySelectorAll('input[type="checkbox"]').forEach((input) => {
       input.addEventListener('change', () => {
@@ -306,18 +327,18 @@
   }
 
   async function ensureMessageDialogOpen() {
-    if (messageDialog()) return true;
+    if (messageDialog()) return Boolean(await waitFor(() => getConversationNodes().length, 6000));
     const entry = findMessageEntry();
     if (!entry) return false;
     clickElement(entry);
-    if (await waitFor(() => messageDialog() || getConversationNodes().length, 2500)) return true;
+    if (await waitFor(() => messageDialog() && getConversationNodes().length, 6000)) return true;
 
     // Some current layouts bind the opening handler to the parent wrapper
     // instead of the visible `something-button` child.
     const wrapper = entry.parentElement;
     if (!wrapper || !isVisible(wrapper)) return false;
     clickElement(wrapper);
-    return Boolean(await waitFor(() => messageDialog() || getConversationNodes().length, 3000));
+    return Boolean(await waitFor(() => messageDialog() && getConversationNodes().length, 6000));
   }
 
   async function ensureConversationListOpen() {
@@ -407,22 +428,29 @@
   }
 
   async function run() {
+    if (runInProgress) return;
     if (!state.enabled) return notify('请先在面板中勾选“启用任务”。', 'warning');
-    notify('正在打开私信列表');
-    if (!await ensureMessageDialogOpen()) {
-      return notify('未能打开私信抽屉，请确认页面已登录且“消息”入口可见。', 'error');
-    }
-    if (!await ensureConversationListOpen()) {
-      return notify('未能打开会话列表。请先从当前聊天返回会话列表后重试。', 'error');
-    }
-    const missing = state.targets.filter((name) => !findConversationNode(name));
-    if (missing.length) return notify(`未找到会话：${missing.join('、')}。请打开私信列表后刷新。`, 'warning');
-    const targets = state.targets
-      .filter((name) => state.sentOn[name] !== today())
-      .map((name) => ({ name, node: findConversationNode(name) }));
-    if (!targets.length) return notify('没有可执行的会话，或所选好友今天已处理。', 'warning');
-
+    runInProgress = true;
+    const runButton = panel?.querySelector('[data-action="run"]');
+    if (runButton) runButton.disabled = true;
     try {
+      notify('正在打开私信列表');
+      if (!await ensureMessageDialogOpen()) {
+        return notify('未能打开私信抽屉，请确认页面已登录且“消息”入口可见。', 'error');
+      }
+      if (!await ensureConversationListOpen()) {
+        return notify('未能打开会话列表。请先从当前聊天返回会话列表后重试。', 'error');
+      }
+      // Opening the drawer mounts rows before their titles and click handlers.
+      // Wait for every selected target to resolve in this same run.
+      notify('正在加载目标会话');
+      await waitFor(() => state.targets.every((name) => findConversationNode(name)), 8000);
+      const missing = state.targets.filter((name) => !findConversationNode(name));
+      if (missing.length) return notify(`未找到会话：${missing.join('、')}。请打开私信列表后刷新。`, 'warning');
+      const targets = state.targets
+        .filter((name) => state.sentOn[name] !== today())
+        .map((name) => ({ name, node: findConversationNode(name) }));
+      if (!targets.length) return notify('没有可执行的会话，或所选好友今天已处理。', 'warning');
       for (const { name, node } of targets) {
         notify(`正在打开会话：${name}`);
         const opened = await openConversation(name, node);
@@ -445,6 +473,9 @@
     } catch (error) {
       console.error('[Spark Helper] Task failed:', error);
       return notify(`执行异常：${error instanceof Error ? error.message : String(error)}`, 'error');
+    } finally {
+      runInProgress = false;
+      if (runButton) runButton.disabled = false;
     }
     notify(state.dryRun ? '验证完成：已检查会话、输入区和发送控件，未发送任何消息。' : '任务完成。', 'success');
   }
@@ -538,7 +569,7 @@
     #zero-k-spark-panel input[type="checkbox"] { box-sizing:border-box; width:16px; height:16px; margin:0; padding:0; accent-color:#1677ff; }
     #zero-k-spark-panel .actions, #zero-k-spark-panel .manual-target { display:flex; gap:8px; } #zero-k-spark-panel .manual-target input { min-width:0; }
     #zero-k-spark-panel button { flex:0 0 auto; padding:6px 10px; border:1px solid #94a3b8; border-radius:3px; background:#f8fafc; color:#1e293b; cursor:pointer; }
-    #zero-k-spark-panel .targets { max-height:150px; overflow:auto; border-top:1px solid #e2e8f0; border-bottom:1px solid #e2e8f0; padding:7px 0; } #zero-k-spark-panel .targets label { display:flex; align-items:center; gap:6px; padding:3px 0; } #zero-k-spark-panel .targets p { margin:0; color:#475569; }
+    #zero-k-spark-panel .targets { max-height:150px; overflow:auto; border-top:1px solid #e2e8f0; border-bottom:1px solid #e2e8f0; padding:7px 0; } #zero-k-spark-panel .targets label { display:flex; align-items:center; gap:6px; padding:3px 0; } #zero-k-spark-panel .targets p { margin:0; color:#475569; } #zero-k-spark-panel .spark-status { margin-left:auto; font-size:11px; } #zero-k-spark-panel .spark-status--gray { color:#64748b; }
     #zero-k-spark-panel output { min-height:18px; color:#475569; } #zero-k-spark-panel output[data-level="error"] { color:#b91c1c; } #zero-k-spark-panel output[data-level="success"] { color:#15803d; }
   `;
   document.head.append(style);
