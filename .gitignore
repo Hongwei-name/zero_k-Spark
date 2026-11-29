@@ -1,1 +1,8 @@
 node_modules/
+
+# .NET build outputs
+[Bb]in/
+[Oo]bj/
+*.user
+*.suo
+.vs/

@@ -1,5 +1,35 @@
 # Changelog
 
+## Spark Client 1.0.1 - 2026-09-05
+
+- Fix blank scan failures caused by returning an unresolved JavaScript Promise from WebView2 `ExecuteScriptAsync`; asynchronous page results are now stored in a page slot and polled synchronously.
+- Include the page result or exception type and message in diagnostics when automation returns an unrecognized response.
+
+## Spark Client 1.0.0 - 2026-09-04
+
+- Added a standalone Windows client based on C#, WPF, and WebView2 while preserving the Tampermonkey script.
+- Added independent WebView2 login state, settings persistence, diagnostics logging, manual target management, Dry Run, actual sending, stop control, per-run limits, randomized delays, duplicate-name protection, and title/input/send-control validation.
+- The client no longer opens the message drawer automatically unless the user explicitly enables that option.
+
+## 1.0.17 - 2026-09-04
+
+- Automatically open the Douyin message drawer and conversation list during panel initialization so users do not need to open Messages manually before conversation discovery.
+- Queue an execution click made during initialization until the loading sequence finishes.
+
+## 1.0.16 - 2026-09-04
+
+- Show “正在加载配置…” while the panel waits for Douyin navigation and message data to mount, instead of displaying an intermediate “未识别到会话” state.
+
+## 1.0.15 - 2026-09-04
+
+- Wait for the Douyin message entry and conversation rows to mount on a cold first page load before reporting a missing list or friend.
+- Clarify startup failure messages so they distinguish delayed loading from an invalid login state.
+
+## 1.0.14 - 2026-09-04
+
+- Fix conversation-list recovery when the message drawer opens directly into a chat detail view.
+- Redesign the panel with a light iOS-style interface and add a close control.
+
 ## 1.0.13 - 2026-09-04
 
 - Remove the desktop client, API, Playwright automation, packaging, test, deployment, and local runtime code. The repository now contains only the Tampermonkey script and its documentation.

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Douyin Spark Helper (Local)
 // @namespace    https://github.com/zero-k-spark
-// @version      1.0.13
+// @version      1.0.17
 // @description  Local conversation selection and dry-run helper for Douyin web messages.
 // @match        https://www.douyin.com/*
 // @grant        none
@@ -75,6 +75,7 @@
   const state = loadState();
   let panel;
   let runInProgress = false;
+  let initializationPromise;
 
   function loadState() {
     try {
@@ -207,8 +208,13 @@
     saveState();
   }
 
-  function renderTargets() {
+  function renderTargets({ loading = false } = {}) {
     const list = panel.querySelector('[data-role="targets"]');
+    if (loading) {
+      list.innerHTML = '<p>正在加载配置…</p>';
+      notify('正在加载配置…');
+      return;
+    }
     const discovered = getConversationNodes().map((item) => item.name);
     const names = [...new Set([...discovered, ...state.targets])];
     list.innerHTML = names.length
@@ -225,6 +231,18 @@
       });
     });
     notify(discovered.length ? `已识别 ${discovered.length} 个会话。` : '未自动识别会话，可使用手动添加。');
+  }
+
+  async function initializePanel() {
+    renderTargets({ loading: true });
+    // The helper panel can mount before Douyin's navigation and message data.
+    // Open the page-owned message drawer so conversation discovery does not
+    // depend on the user opening it manually first.
+    const opened = await ensureMessageDialogOpen();
+    if (opened) await ensureConversationListOpen();
+    await waitFor(() => getConversationNodes().length > 0, 15000);
+    if (!panel || runInProgress) return;
+    renderTargets();
   }
 
   function addManualTarget() {
@@ -327,28 +345,39 @@
   }
 
   async function ensureMessageDialogOpen() {
-    if (messageDialog()) return Boolean(await waitFor(() => getConversationNodes().length, 6000));
-    const entry = findMessageEntry();
+    if (messageDialog()) return true;
+    // On a cold Douyin tab the navigation mounts after the helper panel. Wait
+    // for the real message entry instead of treating that startup gap as a
+    // logged-out or missing-message error.
+    const entry = await waitFor(findMessageEntry, 15000);
     if (!entry) return false;
     clickElement(entry);
-    if (await waitFor(() => messageDialog() && getConversationNodes().length, 6000)) return true;
+    if (await waitFor(() => messageDialog() || getConversationNodes().length, 12000)) return true;
 
     // Some current layouts bind the opening handler to the parent wrapper
     // instead of the visible `something-button` child.
     const wrapper = entry.parentElement;
     if (!wrapper || !isVisible(wrapper)) return false;
     clickElement(wrapper);
-    return Boolean(await waitFor(() => messageDialog() && getConversationNodes().length, 6000));
+    return Boolean(await waitFor(() => messageDialog() || getConversationNodes().length, 12000));
   }
 
   async function ensureConversationListOpen() {
     if (getConversationNodes().length) return true;
+    const drawerOrRows = await waitFor(() => messageDialog() || getConversationNodes().length, 12000);
+    if (!drawerOrRows || getConversationNodes().length) return Boolean(getConversationNodes().length);
     const dialog = messageDialog();
     if (!dialog) return false;
-    const back = findConversationBackControl(dialog);
-    if (!back) return false;
+    // The list mounts asynchronously after the drawer first opens. If it is
+    // already a chat detail view, wait for its back control before returning.
+    if (await waitFor(() => getConversationNodes().length, 10000)) return true;
+    const back = await waitFor(() => {
+      const currentDialog = messageDialog();
+      return currentDialog && findConversationBackControl(currentDialog);
+    }, 3000);
+    if (!back) return Boolean(await waitFor(() => getConversationNodes().length, 10000));
     clickElement(back);
-    return Boolean(await waitFor(() => getConversationNodes().length, 3500));
+    return Boolean(await waitFor(() => getConversationNodes().length, 10000));
   }
 
   function findConversationBackControl(dialog) {
@@ -430,13 +459,15 @@
   async function run() {
     if (runInProgress) return;
     if (!state.enabled) return notify('请先在面板中勾选“启用任务”。', 'warning');
+    if (initializationPromise) await initializationPromise;
+    if (!panel) return;
     runInProgress = true;
     const runButton = panel?.querySelector('[data-action="run"]');
     if (runButton) runButton.disabled = true;
     try {
-      notify('正在打开私信列表');
+      notify('正在等待抖音消息入口');
       if (!await ensureMessageDialogOpen()) {
-        return notify('未能打开私信抽屉，请确认页面已登录且“消息”入口可见。', 'error');
+        return notify('消息入口尚未加载，请稍后重试；若仍失败请确认已登录抖音。', 'error');
       }
       if (!await ensureConversationListOpen()) {
         return notify('未能打开会话列表。请先从当前聊天返回会话列表后重试。', 'error');
@@ -444,7 +475,7 @@
       // Opening the drawer mounts rows before their titles and click handlers.
       // Wait for every selected target to resolve in this same run.
       notify('正在加载目标会话');
-      await waitFor(() => state.targets.every((name) => findConversationNode(name)), 8000);
+      await waitFor(() => state.targets.every((name) => findConversationNode(name)), 15000);
       const missing = state.targets.filter((name) => !findConversationNode(name));
       if (missing.length) return notify(`未找到会话：${missing.join('、')}。请打开私信列表后刷新。`, 'warning');
       const targets = state.targets
@@ -481,9 +512,9 @@
   }
 
   async function refreshConversationList() {
-    notify('正在打开私信列表');
+    notify('正在等待抖音消息入口');
     if (!await ensureMessageDialogOpen() || !await ensureConversationListOpen()) {
-      return notify('未能打开会话列表，请确认页面已登录。', 'error');
+      return notify('消息列表尚未加载，请稍后重试；若仍失败请确认已登录抖音。', 'error');
     }
     renderTargets();
   }
@@ -531,15 +562,21 @@
     const root = document.createElement('section');
     root.id = 'zero-k-spark-panel';
     root.innerHTML = `
-      <header><strong>Spark Helper</strong><button data-action="minimize" title="最小化">_</button></header>
+      <header>
+        <div class="panel-title"><i></i><strong>Spark Helper</strong></div>
+        <div class="header-actions">
+          <button data-action="minimize" aria-label="最小化" title="最小化">−</button>
+          <button data-action="close" aria-label="关闭面板" title="关闭面板">×</button>
+        </div>
+      </header>
       <main>
         <label class="switch"><input data-role="enabled" type="checkbox" ${state.enabled ? 'checked' : ''}>启用任务</label>
         <label class="switch"><input data-role="dry-run" type="checkbox" ${state.dryRun ? 'checked' : ''}>Dry Run（仅验证，不发送）</label>
         <label>消息模板<textarea data-role="template" rows="3">${escapeHtml(state.template)}</textarea></label>
         <div class="manual-target"><input data-role="manual-target" placeholder="好友昵称或备注名"><button data-action="add-target">添加</button></div>
         <div class="actions"><button data-action="refresh">刷新会话</button><button data-action="run">立即执行</button></div>
-        <div class="targets" data-role="targets"></div>
-        <output data-role="status">等待操作</output>
+        <div class="targets" data-role="targets"><p>正在加载配置…</p></div>
+        <output data-role="status">正在加载配置…</output>
       </main>`;
     document.body.append(root);
     panel = root;
@@ -555,22 +592,27 @@
       if (event.key === 'Enter') { event.preventDefault(); addManualTarget(); }
     });
     root.querySelector('[data-action="minimize"]').addEventListener('click', () => root.classList.toggle('collapsed'));
-    renderTargets();
+    root.querySelector('[data-action="close"]').addEventListener('click', () => {
+      root.remove();
+      panel = null;
+    });
+    initializationPromise = initializePanel();
   }
 
   const style = document.createElement('style');
   style.textContent = `
-    #zero-k-spark-panel { position:fixed; z-index:2147483647; right:16px; bottom:16px; display:flex; flex-direction:column; width:min(320px, calc(100vw - 24px)); max-height:calc(100vh - 24px); overflow:hidden; color:#1e293b; background:#fff; border:1px solid #cbd5e1; border-radius:8px; box-shadow:0 12px 32px #0003; font:13px/1.4 Arial,sans-serif; }
-    #zero-k-spark-panel header { display:flex; flex:0 0 auto; justify-content:space-between; align-items:center; padding:10px 12px; color:#fff; background:#16181d; border-radius:7px 7px 0 0; cursor:move; touch-action:none; user-select:none; }
-    #zero-k-spark-panel.dragging { opacity:.92; } #zero-k-spark-panel header button { border:0; color:#fff; background:transparent; cursor:pointer; }
-    #zero-k-spark-panel main { display:grid; min-height:0; gap:9px; overflow:auto; padding:12px; } #zero-k-spark-panel.collapsed main { display:none; }
-    #zero-k-spark-panel label { display:grid; gap:4px; } #zero-k-spark-panel .switch { display:flex; align-items:center; gap:6px; }
-    #zero-k-spark-panel textarea, #zero-k-spark-panel input:not([type="checkbox"]) { box-sizing:border-box; width:100%; border:1px solid #94a3b8; border-radius:3px; padding:6px; font:inherit; } #zero-k-spark-panel textarea { resize:vertical; }
-    #zero-k-spark-panel input[type="checkbox"] { box-sizing:border-box; width:16px; height:16px; margin:0; padding:0; accent-color:#1677ff; }
+    #zero-k-spark-panel { position:fixed; z-index:2147483647; right:20px; bottom:20px; display:flex; flex-direction:column; width:min(360px, calc(100vw - 24px)); max-height:calc(100vh - 24px); overflow:hidden; color:#1c1c1e; background:rgba(255,255,255,.96); border:1px solid rgba(60,60,67,.16); border-radius:18px; box-shadow:0 18px 48px rgba(28,28,30,.18); font:14px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Microsoft YaHei",sans-serif; backdrop-filter:blur(18px); }
+    #zero-k-spark-panel header { display:flex; flex:0 0 auto; justify-content:space-between; align-items:center; min-height:48px; padding:0 14px 0 16px; border-bottom:1px solid rgba(60,60,67,.12); cursor:move; touch-action:none; user-select:none; }
+    #zero-k-spark-panel .panel-title { display:flex; align-items:center; gap:8px; font-size:15px; } #zero-k-spark-panel .panel-title i { width:8px; height:8px; border-radius:50%; background:#0a84ff; box-shadow:0 0 0 4px rgba(10,132,255,.12); }
+    #zero-k-spark-panel .header-actions { display:flex; gap:4px; } #zero-k-spark-panel header button { display:grid; width:28px; height:28px; padding:0; place-items:center; border:0; border-radius:50%; color:#636366; background:transparent; font:20px/1 -apple-system,BlinkMacSystemFont,sans-serif; cursor:pointer; } #zero-k-spark-panel header button:hover { background:#f2f2f7; color:#1c1c1e; }
+    #zero-k-spark-panel.dragging { opacity:.92; } #zero-k-spark-panel main { display:grid; min-height:0; gap:14px; overflow:auto; padding:16px; } #zero-k-spark-panel.collapsed main { display:none; }
+    #zero-k-spark-panel label { display:grid; gap:6px; color:#3a3a3c; } #zero-k-spark-panel .switch { display:flex; align-items:center; gap:9px; font-size:14px; }
+    #zero-k-spark-panel textarea, #zero-k-spark-panel input:not([type="checkbox"]) { box-sizing:border-box; width:100%; border:1px solid rgba(60,60,67,.18); border-radius:10px; padding:9px 10px; outline:0; color:#1c1c1e; background:#fff; font:inherit; } #zero-k-spark-panel textarea:focus, #zero-k-spark-panel input:not([type="checkbox"]):focus { border-color:#0a84ff; box-shadow:0 0 0 3px rgba(10,132,255,.14); } #zero-k-spark-panel textarea { min-height:72px; resize:vertical; }
+    #zero-k-spark-panel input[type="checkbox"] { appearance:none; position:relative; width:38px; height:22px; margin:0; border-radius:11px; background:#d1d1d6; cursor:pointer; transition:background .18s ease; } #zero-k-spark-panel input[type="checkbox"]::after { position:absolute; top:2px; left:2px; width:18px; height:18px; border-radius:50%; background:#fff; box-shadow:0 1px 3px rgba(0,0,0,.22); content:""; transition:transform .18s ease; } #zero-k-spark-panel input[type="checkbox"]:checked { background:#34c759; } #zero-k-spark-panel input[type="checkbox"]:checked::after { transform:translateX(16px); }
     #zero-k-spark-panel .actions, #zero-k-spark-panel .manual-target { display:flex; gap:8px; } #zero-k-spark-panel .manual-target input { min-width:0; }
-    #zero-k-spark-panel button { flex:0 0 auto; padding:6px 10px; border:1px solid #94a3b8; border-radius:3px; background:#f8fafc; color:#1e293b; cursor:pointer; }
-    #zero-k-spark-panel .targets { max-height:150px; overflow:auto; border-top:1px solid #e2e8f0; border-bottom:1px solid #e2e8f0; padding:7px 0; } #zero-k-spark-panel .targets label { display:flex; align-items:center; gap:6px; padding:3px 0; } #zero-k-spark-panel .targets p { margin:0; color:#475569; } #zero-k-spark-panel .spark-status { margin-left:auto; font-size:11px; } #zero-k-spark-panel .spark-status--gray { color:#64748b; }
-    #zero-k-spark-panel output { min-height:18px; color:#475569; } #zero-k-spark-panel output[data-level="error"] { color:#b91c1c; } #zero-k-spark-panel output[data-level="success"] { color:#15803d; }
+    #zero-k-spark-panel button { flex:0 0 auto; min-height:36px; padding:0 13px; border:0; border-radius:10px; color:#0a66cc; background:#eaf3ff; font:600 14px/1 -apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC",sans-serif; cursor:pointer; } #zero-k-spark-panel button:hover { background:#dcecff; } #zero-k-spark-panel button:active { transform:scale(.98); } #zero-k-spark-panel button[data-action="run"] { color:#fff; background:#0a84ff; } #zero-k-spark-panel button[data-action="run"]:hover { background:#0077ed; } #zero-k-spark-panel button:disabled { opacity:.55; cursor:default; transform:none; }
+    #zero-k-spark-panel .targets { max-height:168px; overflow:auto; border-top:1px solid rgba(60,60,67,.12); border-bottom:1px solid rgba(60,60,67,.12); padding:6px 0; } #zero-k-spark-panel .targets label { display:flex; align-items:center; gap:9px; padding:7px 2px; } #zero-k-spark-panel .targets p { margin:5px 0; color:#8e8e93; } #zero-k-spark-panel .spark-status { margin-left:auto; font-size:12px; } #zero-k-spark-panel .spark-status--gray { color:#8e8e93; }
+    #zero-k-spark-panel output { min-height:20px; color:#636366; font-size:13px; } #zero-k-spark-panel output[data-level="error"] { color:#ff3b30; } #zero-k-spark-panel output[data-level="success"] { color:#248a3d; }
   `;
   document.head.append(style);
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', createPanel, { once: true });
