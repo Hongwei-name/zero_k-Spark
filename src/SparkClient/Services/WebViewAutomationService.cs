@@ -7,6 +7,16 @@ namespace SparkClient.Services;
 
 public sealed class WebViewAutomationService
 {
+    private static readonly HashSet<string> LoginCookieNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "sessionid",
+        "sessionid_ss",
+        "sid_tt",
+        "sid_guard",
+        "uid_tt",
+        "uid_tt_ss"
+    };
+
     private readonly WebView2 _browser;
     private readonly CoreWebView2 _core;
     private int _navigationPending;
@@ -22,6 +32,73 @@ public sealed class WebViewAutomationService
     }
 
     public void OpenDouyin() => _core.Navigate("https://www.douyin.com/");
+
+    public async Task<bool?> DetectLoginAsync()
+    {
+        var currentUri = _browser.Source;
+        if (currentUri is null || !IsDouyinHost(currentUri.Host)) return null;
+
+        var hasLoginCookie = false;
+        try
+        {
+            var cookies = await _core.CookieManager.GetCookiesAsync("https://www.douyin.com/");
+            hasLoginCookie = cookies.Any(cookie =>
+                LoginCookieNames.Contains(cookie.Name) && !string.IsNullOrWhiteSpace(cookie.Value));
+        }
+        catch
+        {
+            // DOM and URL signals remain available when CookieManager cannot be queried.
+        }
+
+        try
+        {
+            var response = await _core.ExecuteScriptAsync("""
+(() => {
+  const path = window.location.pathname.toLowerCase();
+  const hasSelfProfileLink = [...document.querySelectorAll('a[href]')].some(anchor => {
+    try {
+      return new URL(anchor.href, window.location.href).pathname.replace(/\/+$/, '') === '/user/self';
+    } catch {
+      return false;
+    }
+  });
+  const visible = node => {
+    const style = window.getComputedStyle(node);
+    return style.display !== 'none' && style.visibility !== 'hidden' && node.getClientRects().length > 0;
+  };
+  const hasLoginButton = [...document.querySelectorAll('button, a, [role="button"]')]
+    .filter(visible)
+    .some(node => /^(登录|登录\/注册|扫码登录)$/.test(
+      (node.getAttribute('aria-label') || node.getAttribute('title') || node.innerText || node.textContent || '')
+        .replace(/\s+/g, ' ').trim()
+    ));
+  const loginSurfaceText = [...document.querySelectorAll(
+    '[role="dialog"], [data-e2e*="login"], [class*="loginModal"], [class*="login-modal"]'
+  )].filter(visible).map(node => node.innerText || node.textContent || '').join(' ');
+  return {
+    ready: document.readyState === 'complete',
+    loginPage: /(^|\/)(passport|login)(\/|$)/.test(path),
+    loginPrompt: /扫码登录|手机号登录|密码登录/.test(loginSurfaceText) || hasLoginButton,
+    selfProfileLink: hasSelfProfileLink
+  };
+})()
+""");
+            using var document = JsonDocument.Parse(response);
+            var root = document.RootElement;
+            var isLoginPage = root.TryGetProperty("loginPage", out var loginPageValue) && loginPageValue.GetBoolean();
+            var hasLoginPrompt = root.TryGetProperty("loginPrompt", out var loginPromptValue) && loginPromptValue.GetBoolean();
+            var hasSelfProfileLink = root.TryGetProperty("selfProfileLink", out var selfProfileValue) && selfProfileValue.GetBoolean();
+            var isReady = root.TryGetProperty("ready", out var readyValue) && readyValue.GetBoolean();
+
+            if (isLoginPage || hasLoginPrompt) return false;
+            if (hasLoginCookie || hasSelfProfileLink) return true;
+            return isReady ? false : null;
+        }
+        catch
+        {
+            return hasLoginCookie ? true : null;
+        }
+    }
 
     public async Task<DiscoveryResult> DiscoverAsync(bool openMessages, CancellationToken cancellationToken = default)
     {
@@ -294,6 +371,10 @@ true
     private static bool IsDouyinSource(string? source) =>
         Uri.TryCreate(source, UriKind.Absolute, out var uri) &&
         string.Equals(uri.Host, "www.douyin.com", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsDouyinHost(string host) =>
+        string.Equals(host, "douyin.com", StringComparison.OrdinalIgnoreCase) ||
+        host.EndsWith(".douyin.com", StringComparison.OrdinalIgnoreCase);
 
     private static T Failure<T>(string message) where T : AutomationResult, new() => new() { Ok = false, Message = message };
 }

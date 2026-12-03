@@ -8,6 +8,8 @@ namespace SparkClient.ViewModels;
 
 public sealed class MainViewModel : ObservableObject
 {
+    private const string CustomTemplatePresetValue = "__spark_custom_template__";
+
     private readonly SettingsStore _settingsStore = new();
     private readonly DiagnosticsService _diagnostics;
     private readonly AppSettings _settings;
@@ -16,12 +18,23 @@ public sealed class MainViewModel : ObservableObject
     private string _status = "正在初始化内置浏览器…";
     private bool _isBusy;
     private bool _browserReady;
+    private bool? _isLoggedIn;
+    private string? _selectedTemplatePreset;
+    private long _loginCheckVersion;
 
     public MainViewModel()
     {
         _settings = _settingsStore.Load();
         _diagnostics = new DiagnosticsService(_settingsStore);
         Logs = [];
+        TemplatePresets =
+        [
+            new("自定义消息 · 点击试试", CustomTemplatePresetValue),
+            new("日常问候", "你好，{好友名}，今天也顺顺利利。"),
+            new("续火花提醒", "{好友名}，今天也来续一下火花吧。"),
+            new("轻松打招呼", "嗨，{好友名}，最近过得怎么样？")
+        ];
+        _selectedTemplatePreset = FindTemplatePresetValue(_settings.Template);
 
         AutoRenewCommand = new RelayCommand(AutoRenewAsync, () => _browserReady && !_isBusy);
         OpenDouyinCommand = new RelayCommand(OpenDouyin, () => _browserReady && !_isBusy);
@@ -36,6 +49,27 @@ public sealed class MainViewModel : ObservableObject
     public RelayCommand StopCommand { get; }
     public RelayCommand CopyDiagnosticsCommand { get; }
     public ObservableCollection<LogEntry> Logs { get; }
+    public IReadOnlyList<KeyValuePair<string, string>> TemplatePresets { get; }
+
+    public string? SelectedTemplatePreset
+    {
+        get => _selectedTemplatePreset;
+        set
+        {
+            value ??= CustomTemplatePresetValue;
+            if (!Set(ref _selectedTemplatePreset, value)) return;
+            if (value == CustomTemplatePresetValue) return;
+            Template = value;
+        }
+    }
+
+    public bool? IsLoggedIn => _isLoggedIn;
+    public string LoginStatus => _isLoggedIn switch
+    {
+        true => "已登录",
+        false => "未检测到登录",
+        null => "正在检测登录"
+    };
 
     public string Status { get => _status; private set => Set(ref _status, value); }
 
@@ -44,9 +78,15 @@ public sealed class MainViewModel : ObservableObject
         get => _settings.Template;
         set
         {
+            if (_settings.Template == value) return;
             _settings.Template = value;
             Save();
             OnPropertyChanged();
+
+            var selectedPreset = FindTemplatePresetValue(value);
+            if (_selectedTemplatePreset == selectedPreset) return;
+            _selectedTemplatePreset = selectedPreset;
+            OnPropertyChanged(nameof(SelectedTemplatePreset));
         }
     }
 
@@ -117,6 +157,24 @@ public sealed class MainViewModel : ObservableObject
         RefreshCommands();
     }
 
+    public async Task RefreshLoginStatusAsync()
+    {
+        if (_automation is null) return;
+
+        var checkVersion = Interlocked.Increment(ref _loginCheckVersion);
+        try
+        {
+            var isLoggedIn = await _automation.DetectLoginAsync();
+            if (checkVersion != Interlocked.Read(ref _loginCheckVersion)) return;
+            UpdateLoginStatus(isLoggedIn);
+        }
+        catch (Exception exception)
+        {
+            if (checkVersion != Interlocked.Read(ref _loginCheckVersion)) return;
+            Log(LogLevel.Warning, "抖音登录状态检测暂不可用：" + exception.Message);
+        }
+    }
+
     private Task OpenDouyin()
     {
         _automation?.OpenDouyin();
@@ -139,7 +197,16 @@ public sealed class MainViewModel : ObservableObject
             if (string.IsNullOrWhiteSpace(Template))
                 throw new InvalidOperationException("请先填写消息模板。");
 
-            Status = "正在打开私信并扫描待续火花会话…";
+            await RefreshLoginStatusAsync();
+            if (_isLoggedIn == false)
+            {
+                Log(LogLevel.Warning, "未检测到抖音登录态，仍将尝试自动续火花。请在左侧浏览器完成登录。");
+                Status = "未检测到登录，仍在尝试扫描会话…";
+            }
+            else
+            {
+                Status = "正在打开私信并扫描待续火花会话…";
+            }
             Log(LogLevel.Info, "开始自动续火花扫描。");
 
             var discovery = await _automation.DiscoverAsync(openMessages: true, cancellationToken);
@@ -260,10 +327,36 @@ public sealed class MainViewModel : ObservableObject
         return Task.CompletedTask;
     }
 
-    private string ResolveMessage(string name) => Template
-        .Replace("[好友昵称]", name, StringComparison.Ordinal)
-        .Replace("[日期]", ChinaClock.Now.ToString("yyyy年M月d日"), StringComparison.Ordinal)
-        .Replace("[天数]", string.Empty, StringComparison.Ordinal);
+    private string ResolveMessage(string name)
+    {
+        var friendName = string.IsNullOrWhiteSpace(name) ? string.Empty : name.Trim();
+        return Template
+            .Replace("{好友名}", friendName, StringComparison.Ordinal)
+            .Replace("[好友昵称]", friendName, StringComparison.Ordinal)
+            .Replace("[日期]", ChinaClock.Now.ToString("yyyy年M月d日"), StringComparison.Ordinal)
+            .Replace("[天数]", string.Empty, StringComparison.Ordinal);
+    }
+
+    private void UpdateLoginStatus(bool? isLoggedIn)
+    {
+        if (_isLoggedIn == isLoggedIn) return;
+
+        _isLoggedIn = isLoggedIn;
+        OnPropertyChanged(nameof(IsLoggedIn));
+        OnPropertyChanged(nameof(LoginStatus));
+
+        if (isLoggedIn == true)
+            Log(LogLevel.Success, "已检测到抖音登录态。");
+        else if (isLoggedIn == false)
+            Log(LogLevel.Warning, "未检测到抖音登录态，请先在左侧浏览器登录。");
+    }
+
+    private string FindTemplatePresetValue(string template)
+    {
+        var matchingPreset = TemplatePresets.FirstOrDefault(preset =>
+            preset.Value != CustomTemplatePresetValue && preset.Value == template);
+        return matchingPreset.Value ?? CustomTemplatePresetValue;
+    }
 
     private void Save()
     {

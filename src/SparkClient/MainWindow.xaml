@@ -3,115 +3,271 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="clr-namespace:SparkClient.ViewModels"
         xmlns:wv2="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
-        Title="Spark Client - 抖音火花辅助" Width="1280" Height="820" MinWidth="980" MinHeight="650"
+        Title="Spark Client - 抖音火花辅助" Width="1380" Height="880" MinWidth="980" MinHeight="650"
         Icon="pack://application:,,,/Assets/blackcat.ico"
-        WindowStartupLocation="CenterScreen">
+        WindowStartupLocation="CenterScreen" Background="{StaticResource WindowBrush}">
   <Window.DataContext>
     <vm:MainViewModel />
   </Window.DataContext>
 
-  <Grid Background="White">
-    <Grid.ColumnDefinitions>
-      <ColumnDefinition Width="*" MinWidth="560" />
-      <ColumnDefinition Width="350" />
-    </Grid.ColumnDefinitions>
+  <Grid>
+    <Grid.RowDefinitions>
+      <RowDefinition Height="68" />
+      <RowDefinition Height="*" />
+      <RowDefinition Height="36" />
+    </Grid.RowDefinitions>
 
-    <Border Grid.Column="0" Background="#F7F8FA" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,1,0">
-      <Grid Margin="12">
-        <Grid.RowDefinitions>
-          <RowDefinition Height="Auto" />
-          <RowDefinition Height="*" />
-          <RowDefinition Height="Auto" />
-        </Grid.RowDefinitions>
-
+    <Border Grid.Row="0" Background="{StaticResource SurfaceBrush}"
+            BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,0,1">
+      <Grid Margin="20,0">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="Auto" />
+          <ColumnDefinition Width="*" />
+          <ColumnDefinition Width="Auto" />
+        </Grid.ColumnDefinitions>
         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-          <Button Content="打开抖音/登录" Command="{Binding OpenDouyinCommand}" />
-          <Button Content="一键自动续火花" Command="{Binding AutoRenewCommand}" Style="{StaticResource PrimaryButton}"
-                  MinHeight="42" Padding="20,8" FontSize="16" />
-          <Button Content="停止" Command="{Binding StopCommand}" Background="#FFE8E8" />
+          <Button Content="打开抖音/登录" Command="{Binding OpenDouyinCommand}">
+            <Button.Style>
+              <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                <Style.Triggers>
+                  <DataTrigger Binding="{Binding IsLoggedIn}" Value="True">
+                    <Setter Property="Visibility" Value="Collapsed" />
+                  </DataTrigger>
+                </Style.Triggers>
+              </Style>
+            </Button.Style>
+          </Button>
+          <Button Content="一键自动续火花" Command="{Binding AutoRenewCommand}"
+                  Style="{StaticResource PrimaryButton}" MinHeight="40" FontSize="13" />
+          <Button Content="停止" Command="{Binding StopCommand}" Style="{StaticResource StopButton}" />
         </StackPanel>
 
-        <wv2:WebView2 x:Name="Browser" Grid.Row="1" Margin="0,10" />
-
-        <StatusBar Grid.Row="2">
-          <StatusBarItem>
-            <TextBlock Text="{Binding Status}" />
-          </StatusBarItem>
-        </StatusBar>
+        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+          <Ellipse Width="8" Height="8" VerticalAlignment="Center">
+            <Ellipse.Style>
+              <Style TargetType="Ellipse">
+                <Setter Property="Fill" Value="#A8AFB9" />
+                <Style.Triggers>
+                  <DataTrigger Binding="{Binding IsBusy}" Value="True">
+                    <Setter Property="Fill" Value="{StaticResource AccentBrush}" />
+                  </DataTrigger>
+                </Style.Triggers>
+              </Style>
+            </Ellipse.Style>
+          </Ellipse>
+          <TextBlock Margin="7,0,0,0" FontSize="11.5" Foreground="{StaticResource SecondaryTextBrush}"
+                     VerticalAlignment="Center">
+            <TextBlock.Style>
+              <Style TargetType="TextBlock">
+                <Setter Property="Text" Value="空闲" />
+                <Setter Property="Foreground" Value="{StaticResource SecondaryTextBrush}" />
+                <Style.Triggers>
+                  <DataTrigger Binding="{Binding IsBusy}" Value="True">
+                    <Setter Property="Text" Value="正在执行" />
+                    <Setter Property="Foreground" Value="#C7462A" />
+                  </DataTrigger>
+                </Style.Triggers>
+              </Style>
+            </TextBlock.Style>
+          </TextBlock>
+          <Border Width="1" Height="18" Background="{StaticResource BorderBrush}" Margin="16,0" />
+          <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+            <Ellipse Width="8" Height="8" VerticalAlignment="Center">
+              <Ellipse.Style>
+                <Style TargetType="Ellipse">
+                  <Setter Property="Fill" Value="#A8AFB9" />
+                  <Style.Triggers>
+                    <DataTrigger Binding="{Binding IsLoggedIn}" Value="True">
+                      <Setter Property="Fill" Value="#2E9B61" />
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding IsLoggedIn}" Value="False">
+                      <Setter Property="Fill" Value="{StaticResource AccentBrush}" />
+                    </DataTrigger>
+                  </Style.Triggers>
+                </Style>
+              </Ellipse.Style>
+            </Ellipse>
+            <TextBlock Text="{Binding LoginStatus}" Margin="7,0,0,0" FontSize="11.5"
+                       Foreground="{StaticResource SecondaryTextBrush}" VerticalAlignment="Center" />
+          </StackPanel>
+        </StackPanel>
       </Grid>
     </Border>
 
-    <DockPanel Grid.Column="1" Margin="14">
-      <StackPanel DockPanel.Dock="Top" Margin="0,0,0,10">
-        <TextBlock Text="Spark Client" FontSize="20" FontWeight="SemiBold" />
-        <TextBlock Margin="0,3,0,0" Text="扫描待续火花会话，按模板逐个发送。" FontSize="12" Foreground="#666666" TextWrapping="Wrap" />
-      </StackPanel>
+    <Grid Grid.Row="1">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="*" MinWidth="480" />
+        <ColumnDefinition Width="380" />
+      </Grid.ColumnDefinitions>
 
-      <GroupBox Header="运行日志" DockPanel.Dock="Bottom" Height="230" Margin="0,10,0,0">
-        <Grid>
-          <Grid.RowDefinitions>
-            <RowDefinition Height="*" />
-            <RowDefinition Height="Auto" />
-          </Grid.RowDefinitions>
-          <ScrollViewer VerticalScrollBarVisibility="Auto">
-            <ItemsControl ItemsSource="{Binding Logs}">
-              <ItemsControl.ItemTemplate>
-                <DataTemplate>
-                  <TextBlock Text="{Binding}" TextWrapping="Wrap" Margin="0,1" FontFamily="Consolas" FontSize="11">
-                    <TextBlock.Style>
-                      <Style TargetType="TextBlock">
-                        <Style.Triggers>
-                          <DataTrigger Binding="{Binding Level}" Value="Success"><Setter Property="Foreground" Value="#198754" /></DataTrigger>
-                          <DataTrigger Binding="{Binding Level}" Value="Warning"><Setter Property="Foreground" Value="#B06000" /></DataTrigger>
-                          <DataTrigger Binding="{Binding Level}" Value="Error"><Setter Property="Foreground" Value="#C62828" /></DataTrigger>
-                        </Style.Triggers>
-                      </Style>
-                    </TextBlock.Style>
-                  </TextBlock>
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
-          </ScrollViewer>
-          <Button Grid.Row="1" Content="复制诊断信息" Command="{Binding CopyDiagnosticsCommand}" HorizontalAlignment="Left" />
+      <Border Grid.Column="0" Background="#F0F2F5"
+              BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,1,0">
+        <Grid Margin="18">
+          <Border Background="White" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1">
+            <wv2:WebView2 x:Name="Browser" />
+          </Border>
         </Grid>
-      </GroupBox>
+      </Border>
 
-      <ScrollViewer VerticalScrollBarVisibility="Auto">
-        <StackPanel Margin="0,2,0,0">
-          <GroupBox Header="处理范围" Padding="8" Margin="0,0,0,10">
+      <Grid Grid.Column="1" Margin="16,12,16,10">
+        <Grid.RowDefinitions>
+          <RowDefinition Height="Auto" />
+          <RowDefinition Height="Auto" />
+          <RowDefinition Height="Auto" />
+          <RowDefinition Height="*" MinHeight="120" />
+        </Grid.RowDefinitions>
+
+        <Border Grid.Row="0" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,0,1"
+                Padding="0,0,0,8" Margin="0,0,0,8">
+          <Grid>
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
             <StackPanel>
-              <CheckBox Content="只处理待续火花会话" IsChecked="{Binding OnlyNeedsRenewal, Mode=TwoWay}" />
-              <TextBlock Margin="0,2,0,8" Text="关闭后会处理扫描到的所有会话。每个会话每天最多发送一次。"
-                         FontSize="11" Foreground="#666666" TextWrapping="Wrap" />
-              <Grid>
-                <Grid.ColumnDefinitions>
-                  <ColumnDefinition Width="Auto" />
-                  <ColumnDefinition Width="70" />
-                  <ColumnDefinition Width="Auto" />
-                  <ColumnDefinition Width="70" />
-                  <ColumnDefinition Width="Auto" />
-                  <ColumnDefinition Width="70" />
-                </Grid.ColumnDefinitions>
+              <TextBlock Text="Spark Client" FontSize="16" FontWeight="SemiBold" />
+              <TextBlock Margin="0,4,0,0" Text="扫描待续火花会话，按模板逐个发送。"
+                         FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" TextWrapping="Wrap" />
+            </StackPanel>
+            <Border Grid.Column="1" Background="#FFF1EC" CornerRadius="5" Padding="8,4"
+                    VerticalAlignment="Top">
+              <TextBlock Text="v2" FontSize="10.5" FontWeight="SemiBold" Foreground="#C7462A" />
+            </Border>
+          </Grid>
+        </Border>
+
+        <GroupBox Grid.Row="1" Header="处理范围" Margin="0,0,0,8" Padding="10">
+              <StackPanel>
+                <CheckBox Content="只处理待续火花会话" IsChecked="{Binding OnlyNeedsRenewal, Mode=TwoWay}"
+                          FontWeight="SemiBold" />
+                <TextBlock Margin="22,1,0,12"
+                           Text="关闭后会处理扫描到的所有会话。每个会话每天最多发送一次。"
+                           FontSize="11" LineHeight="17" Foreground="{StaticResource SecondaryTextBrush}"
+                           TextWrapping="Wrap" />
+
+                <Grid>
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                  </Grid.ColumnDefinitions>
+                  <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                  </Grid.RowDefinitions>
+                  <TextBlock Text="单次上限" VerticalAlignment="Center" Foreground="#424954" />
+                  <TextBox Grid.Column="1" Width="76"
+                           Text="{Binding MaxMessagesPerRun, UpdateSourceTrigger=PropertyChanged}"
+                           HorizontalContentAlignment="Right" />
+
+                  <TextBlock Grid.Row="1" Text="延迟范围 (ms)" VerticalAlignment="Center" Margin="0,9,0,0"
+                             Foreground="#424954" />
+                  <StackPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal"
+                              HorizontalAlignment="Right" Margin="0,7,0,0">
+                    <TextBox Width="76" Text="{Binding MinDelayMilliseconds, UpdateSourceTrigger=PropertyChanged}"
+                             HorizontalContentAlignment="Right" />
+                    <TextBlock Text="至" Margin="7,0" VerticalAlignment="Center"
+                               Foreground="{StaticResource SecondaryTextBrush}" />
+                    <TextBox Width="76" Text="{Binding MaxDelayMilliseconds, UpdateSourceTrigger=PropertyChanged}"
+                             HorizontalContentAlignment="Right" />
+                  </StackPanel>
+                </Grid>
+              </StackPanel>
+        </GroupBox>
+
+        <GroupBox Grid.Row="2" Header="消息模板" Margin="0,0,0,8" Padding="10">
+              <Grid MinHeight="132">
                 <Grid.RowDefinitions>
                   <RowDefinition Height="Auto" />
-                  <RowDefinition Height="Auto" />
+                  <RowDefinition Height="*" />
                 </Grid.RowDefinitions>
-                <TextBlock Text="单次上限" VerticalAlignment="Center" />
-                <TextBox Grid.Column="1" Margin="6,2" Text="{Binding MaxMessagesPerRun, UpdateSourceTrigger=PropertyChanged}" />
-                <TextBlock Grid.Column="2" Text="延迟(ms)" VerticalAlignment="Center" />
-                <TextBox Grid.Column="3" Margin="6,2" Text="{Binding MinDelayMilliseconds, UpdateSourceTrigger=PropertyChanged}" />
-                <TextBlock Grid.Column="4" Text="至" VerticalAlignment="Center" HorizontalAlignment="Center" />
-                <TextBox Grid.Column="5" Margin="6,2" Text="{Binding MaxDelayMilliseconds, UpdateSourceTrigger=PropertyChanged}" />
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="*" />
+                  <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <ComboBox Grid.Column="0" MinHeight="34" Margin="0,0,8,10"
+                          ItemsSource="{Binding TemplatePresets}" DisplayMemberPath="Key" SelectedValuePath="Value"
+                          SelectedValue="{Binding SelectedTemplatePreset, Mode=TwoWay}"
+                          ToolTip="选择预设后可继续编辑并自动保存" />
+                <Button Grid.Column="1" Content="{}{好友名}" Click="InsertFriendName_Click"
+                        MinHeight="34" Padding="10,5" Margin="0,0,0,10"
+                        ToolTip="在编辑位置插入 {好友名} 占位符" />
+                <TextBox x:Name="TemplateEditor" Grid.Row="1" Grid.ColumnSpan="2" MinHeight="88" Padding="10,8"
+                         TextWrapping="Wrap" AcceptsReturn="True" VerticalContentAlignment="Top"
+                         VerticalScrollBarVisibility="Auto"
+                         Text="{Binding Template, UpdateSourceTrigger=PropertyChanged}"
+                         ToolTip="支持 {好友名}、[好友昵称] 和 [日期]" />
+                <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Margin="12,11,12,0" VerticalAlignment="Top" IsHitTestVisible="False"
+                           Text="写下要发送的内容，可使用 [好友昵称] 和 [日期]。"
+                           FontSize="11" Foreground="#9AA1AB" TextWrapping="Wrap">
+                  <TextBlock.Style>
+                    <Style TargetType="TextBlock">
+                      <Setter Property="Visibility" Value="Collapsed" />
+                      <Style.Triggers>
+                        <DataTrigger Binding="{Binding Template}" Value="">
+                          <Setter Property="Visibility" Value="Visible" />
+                        </DataTrigger>
+                      </Style.Triggers>
+                    </Style>
+                  </TextBlock.Style>
+                </TextBlock>
               </Grid>
-            </StackPanel>
-          </GroupBox>
+        </GroupBox>
 
-          <GroupBox Header="消息模板" Padding="8">
-            <TextBox MinHeight="100" TextWrapping="Wrap" AcceptsReturn="True" VerticalScrollBarVisibility="Auto"
-                     Text="{Binding Template, UpdateSourceTrigger=PropertyChanged}" ToolTip="支持 [好友昵称] 和 [日期]" />
-          </GroupBox>
-        </StackPanel>
-      </ScrollViewer>
-    </DockPanel>
+        <GroupBox Grid.Row="3" Header="运行日志" Margin="0">
+          <Grid>
+            <Grid.RowDefinitions>
+              <RowDefinition Height="*" />
+              <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
+                          Background="#FBFCFD" Padding="8">
+              <ItemsControl ItemsSource="{Binding Logs}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <TextBlock Text="{Binding}" TextWrapping="NoWrap" Margin="0,2"
+                               FontFamily="Consolas, Microsoft YaHei UI" FontSize="11" Foreground="#46505B">
+                      <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                          <Setter Property="Foreground" Value="#46505B" />
+                          <Style.Triggers>
+                            <DataTrigger Binding="{Binding Level}" Value="Success">
+                              <Setter Property="Foreground" Value="#198754" />
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding Level}" Value="Warning">
+                              <Setter Property="Foreground" Value="#A45A00" />
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding Level}" Value="Error">
+                              <Setter Property="Foreground" Value="#C62828" />
+                            </DataTrigger>
+                          </Style.Triggers>
+                        </Style>
+                      </TextBlock.Style>
+                    </TextBlock>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </ScrollViewer>
+            <Button Grid.Row="1" Content="复制诊断信息" Command="{Binding CopyDiagnosticsCommand}"
+                    HorizontalAlignment="Left" Margin="0,9,0,0" MinHeight="32" Padding="11,5" />
+          </Grid>
+        </GroupBox>
+      </Grid>
+    </Grid>
+
+    <Border Grid.Row="2" Background="{StaticResource SurfaceBrush}"
+            BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0">
+      <Grid Margin="20,0">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="Auto" />
+          <ColumnDefinition Width="*" />
+          <ColumnDefinition Width="Auto" />
+        </Grid.ColumnDefinitions>
+        <Ellipse Width="7" Height="7" Fill="#2E9B61" VerticalAlignment="Center" />
+        <TextBlock Grid.Column="1" Text="{Binding Status}" Margin="8,0,0,0"
+                   FontSize="11" Foreground="#59616C" VerticalAlignment="Center" />
+        <TextBlock Grid.Column="2" Text="内置浏览器" FontSize="10.5"
+                   Foreground="#8A929D" VerticalAlignment="Center" />
+      </Grid>
+    </Border>
   </Grid>
 </Window>
